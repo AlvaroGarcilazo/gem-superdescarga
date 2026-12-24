@@ -1,3 +1,11 @@
+name: superdescarga_android
+description: Superdescarga Android App
+publish_to: 'none'
+version: 1.0.0+1
+
+environment:
+  sdk: '>=3.0.0 <4.0.0'
+
 dependencies:
   flutter:
     sdk: flutter
@@ -8,3 +16,6 @@ dependencies:
   dio: ^5.4.0
   permission_handler: ^11.2.0
   device_info_plus: ^9.1.2
+
+flutter:
+  uses-material-design: true

@@ -27,8 +27,10 @@ jobs:
       - name: Preparar estructura Android y dependencias
         run: |
           flutter create . --project-name superdescarga_android --org com.garcilazo
-          sed -i 's/compileSdk = flutter.compileSdkVersion/compileSdk = 35/g' android/app/build.gradle.kts || true
-          sed -i 's/compileSdk flutter.compileSdkVersion/compileSdk 35/g' android/app/build.gradle || true
+          sed -i 's/compileSdk = flutter.compileSdkVersion/compileSdk = 36/g' android/app/build.gradle.kts || true
+          sed -i 's/compileSdk = 35/compileSdk = 36/g' android/app/build.gradle.kts || true
+          sed -i 's/compileSdk flutter.compileSdkVersion/compileSdk 36/g' android/app/build.gradle || true
+          sed -i 's/compileSdk 35/compileSdk 36/g' android/app/build.gradle || true
           flutter pub get
 
       - name: Compilar APK Release (con tolerancia de Gradle)

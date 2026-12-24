@@ -1,15 +1,10 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
-import 'package:dio/dio.dart';
-import 'package:path_provider/path_provider.dart';
-import 'package:permission_handler/permission_handler.dart';
-import 'package:device_info_plus/device_info_plus.dart';
 
 void main() {
   runApp(const SuperdescargaApp());
@@ -45,7 +40,6 @@ class DownloadSlot {
   double progress;
   String status;
   bool active;
-  String? savedPath;
 
   DownloadSlot({
     this.url = '',
@@ -53,7 +47,6 @@ class DownloadSlot {
     this.progress = 0.0,
     this.status = 'En espera',
     this.active = false,
-    this.savedPath,
   });
 }
 
@@ -90,7 +83,6 @@ class _HomePageState extends State<HomePage> {
   List<Map<String, String>> _historial = [];
 
   int _tabIndex = 0;
-  final Dio _dio = Dio();
 
   @override
   void initState() {
@@ -149,111 +141,6 @@ class _HomePageState extends State<HomePage> {
     );
   }
 
-  // ========== Solicitud de permisos de almacenamiento ==========
-  Future<bool> _solicitarPermisoAlmacenamiento() async {
-    if (!Platform.isAndroid) return true;
-
-    final androidInfo = await DeviceInfoPlugin().androidInfo;
-    final sdkInt = androidInfo.version.sdkInt;
-
-    if (sdkInt >= 33) {
-      // Android 13+ no necesita permiso de almacenamiento para escribir en Downloads
-      return true;
-    } else if (sdkInt >= 29) {
-      // Android 10-12 usa scoped storage, escribir en Downloads no necesita permiso
-      return true;
-    } else {
-      // Android 9 y anteriores necesitan WRITE_EXTERNAL_STORAGE
-      final status = await Permission.storage.request();
-      return status.isGranted;
-    }
-  }
-
-  // ========== Obtener directorio de descargas ==========
-  Future<String> _obtenerDirectorioDescargas() async {
-    if (Platform.isAndroid) {
-      final dirs = await getExternalStorageDirectories(
-        type: StorageDirectory.downloads,
-      );
-      if (dirs != null && dirs.isNotEmpty && await dirs.first.exists()) {
-        return dirs.first.path;
-      }
-      // Fallback: usar directorio de la app
-      final appDir = await getApplicationDocumentsDirectory();
-      return appDir.path;
-    } else {
-      final dir = await getDownloadsDirectory();
-      return dir?.path ?? (await getApplicationDocumentsDirectory()).path;
-    }
-  }
-
-  // ========== Descarga real de archivos ==========
-  Future<void> _descargarArchivo(String url, String nombreSugerido, int slotIndex) async {
-    final tienePermiso = await _solicitarPermisoAlmacenamiento();
-    if (!tienePermiso) {
-      _mostrarAviso('Se necesita permiso de almacenamiento para descargar.');
-      return;
-    }
-
-    String nombreArchivo = nombreSugerido;
-    if (nombreArchivo.isEmpty || !nombreArchivo.contains('.')) {
-      final uri = Uri.tryParse(url);
-      final pathSegments = uri?.pathSegments ?? [];
-      nombreArchivo = pathSegments.isNotEmpty
-          ? pathSegments.last
-          : 'archivo_${DateTime.now().millisecondsSinceEpoch}';
-    }
-
-    try {
-      final dirPath = await _obtenerDirectorioDescargas();
-      final savePath = '$dirPath/$nombreArchivo';
-
-      setState(() {
-        _slots[slotIndex].status = 'Descargando...';
-        _slots[slotIndex].progress = 0.0;
-      });
-
-      await _dio.download(
-        url,
-        savePath,
-        onReceiveProgress: (received, total) {
-          if (total > 0) {
-            setState(() {
-              _slots[slotIndex].progress = received / total;
-              _slots[slotIndex].status =
-                  'Descargando ${(received / total * 100).toStringAsFixed(0)}%';
-            });
-          }
-        },
-      );
-
-      setState(() {
-        _slots[slotIndex].progress = 1.0;
-        _slots[slotIndex].status = 'Descargado: $nombreArchivo';
-        _slots[slotIndex].savedPath = savePath;
-      });
-
-      setState(() {
-        _historial.insert(0, {
-          'url': url,
-          'date': DateTime.now().toString().substring(0, 16),
-          'name': nombreArchivo,
-        });
-        if (_historial.length > 50) {
-          _historial = _historial.sublist(0, 50);
-        }
-      });
-      _guardarDatos();
-      _mostrarAviso('Descargado: $nombreArchivo');
-    } catch (e) {
-      setState(() {
-        _slots[slotIndex].status = 'Error: ${e.toString().substring(0, 50)}';
-      });
-      _mostrarAviso('Error al descargar. Verifica el enlace.');
-    }
-  }
-
-  // ========== Agregar a lista de espera ==========
   void _agregarALista10(String url, {String nombre = ''}) {
     final cleanUrl = url.trim();
     if (cleanUrl.isEmpty) {
@@ -294,7 +181,6 @@ class _HomePageState extends State<HomePage> {
     _guardarDatos();
   }
 
-  // ========== Enviar a ranura y descargar ==========
   void _enviarARanura(int listaIndex) {
     final slotLibre = _slots.indexWhere((s) => !s.active);
     if (slotLibre == -1) {
@@ -303,23 +189,18 @@ class _HomePageState extends State<HomePage> {
     }
 
     final item = _dlLista10[listaIndex];
-    final url = item['url'] ?? '';
-    final name = item['name'] ?? 'Archivo';
-
     setState(() {
       _slots[slotLibre] = DownloadSlot(
-        url: url,
-        name: name,
+        url: item['url'] ?? '',
+        name: item['name'] ?? 'Archivo',
         progress: 0.0,
-        status: 'Iniciando descarga...',
+        status: 'Listo para abrir/descargar',
         active: true,
       );
       _dlLista10.removeAt(listaIndex);
     });
     _guardarDatos();
-
-    // Descarga real
-    _descargarArchivo(url, name, slotLibre);
+    _abrirEnNavegador(item['url'] ?? '');
   }
 
   Future<void> _abrirEnNavegador(String url) async {
@@ -332,6 +213,16 @@ class _HomePageState extends State<HomePage> {
     }
     try {
       await launchUrl(uri, mode: LaunchMode.externalApplication);
+      setState(() {
+        _historial.insert(0, {
+          'url': uri.toString(),
+          'date': DateTime.now().toString().substring(0, 16),
+        });
+        if (_historial.length > 50) {
+          _historial = _historial.sublist(0, 50);
+        }
+      });
+      _guardarDatos();
     } catch (e) {
       _mostrarAviso('No se pudo abrir el enlace.');
     }
@@ -347,7 +238,6 @@ class _HomePageState extends State<HomePage> {
     }
   }
 
-  // ========== Resolver código Downloader ==========
   Future<void> _resolverCodigoDownloader() async {
     final codigo = _dlCodeController.text.trim();
     if (codigo.isEmpty) {
@@ -379,10 +269,25 @@ class _HomePageState extends State<HomePage> {
       final finalUrl = resp.request?.url.toString() ?? url;
       final html = resp.body;
 
-      final reg = RegExp(r'href=["\'](https?://[^"\']+)["\']', caseSensitive: false);
+      // CORREGIDO: raw string con triple comilla para evitar escapes inválidos
+      final reg = RegExp(
+        r'''href=["'](https?://[^"']+)["']''',
+        caseSensitive: false,
+      );
+
       final exts = [
-        '.apk', '.xapk', '.mp4', '.mkv', '.avi', '.mov', '.webm',
-        '.zip', '.rar', '.7z', '.pdf', '.mp3',
+        '.apk',
+        '.xapk',
+        '.mp4',
+        '.mkv',
+        '.avi',
+        '.mov',
+        '.webm',
+        '.zip',
+        '.rar',
+        '.7z',
+        '.pdf',
+        '.mp3',
       ];
 
       final filtrados = <String>[];
@@ -405,7 +310,8 @@ class _HomePageState extends State<HomePage> {
           _dlMensajePantallita = 'Destino: $finalUrl';
         } else {
           _dlEstado = 'Sin enlaces directos detectados.';
-          _dlMensajePantallita = 'Puedes abrir "$finalUrl" con "Usar Navegador".';
+          _dlMensajePantallita =
+              'Puedes abrir "$finalUrl" con "Usar Navegador".';
         }
       });
     } catch (e) {
@@ -413,7 +319,8 @@ class _HomePageState extends State<HomePage> {
         _dlBuscando = false;
         _dlProgress = 0.0;
         _dlEstado = 'Error al conectar.';
-        _dlMensajePantallita = 'No se pudo consultar el código. Prueba con "Usar Navegador".';
+        _dlMensajePantallita =
+            'No se pudo consultar el código. Prueba con "Usar Navegador".';
       });
     }
   }
@@ -534,6 +441,7 @@ class _HomePageState extends State<HomePage> {
             ],
           ),
         ),
+
         const SizedBox(height: 18),
         const Text(
           'COLA DE DESCARGAS (3 RANURAS)',
@@ -562,20 +470,9 @@ class _HomePageState extends State<HomePage> {
                 overflow: TextOverflow.ellipsis,
                 style: const TextStyle(color: Colors.white),
               ),
-              subtitle: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    slot.status,
-                    style: const TextStyle(color: Colors.white70, fontSize: 12),
-                  ),
-                  if (slot.active && slot.progress > 0 && slot.progress < 1)
-                    LinearProgressIndicator(
-                      value: slot.progress,
-                      color: accentYellow,
-                      backgroundColor: navyDark,
-                    ),
-                ],
+              subtitle: Text(
+                slot.status,
+                style: const TextStyle(color: Colors.white70, fontSize: 12),
               ),
               trailing: slot.active
                   ? IconButton(
@@ -586,6 +483,7 @@ class _HomePageState extends State<HomePage> {
             ),
           );
         }),
+
         const SizedBox(height: 18),
         Text(
           'LISTA DE ESPERA (${_dlLista10.length}/10 RANURAS)',
@@ -624,8 +522,8 @@ class _HomePageState extends State<HomePage> {
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     IconButton(
-                      icon: const Icon(Icons.download, color: accentYellow),
-                      tooltip: 'Descargar ahora',
+                      icon: const Icon(Icons.play_arrow, color: accentYellow),
+                      tooltip: 'Enviar a cola',
                       onPressed: () => _enviarARanura(i),
                     ),
                     IconButton(
@@ -760,25 +658,9 @@ class _HomePageState extends State<HomePage> {
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     IconButton(
-                      icon: const Icon(Icons.download, color: accentYellow),
-                      tooltip: 'Descargar ahora',
-                      onPressed: () {
-                        final slotLibre = _slots.indexWhere((s) => !s.active);
-                        if (slotLibre == -1) {
-                          _mostrarAviso('Las 3 ranuras están ocupadas.');
-                          return;
-                        }
-                        final name = Uri.tryParse(link)?.pathSegments.last ?? 'archivo';
-                        setState(() {
-                          _slots[slotLibre] = DownloadSlot(
-                            url: link,
-                            name: name,
-                            status: 'Iniciando descarga...',
-                            active: true,
-                          );
-                        });
-                        _descargarArchivo(link, name, slotLibre);
-                      },
+                      icon: const Icon(Icons.add_circle_outline, color: accentYellow),
+                      tooltip: 'Agregar a lista de espera',
+                      onPressed: () => _agregarALista10(link),
                     ),
                     IconButton(
                       icon: const Icon(Icons.open_in_new, color: accentYellow),
@@ -803,7 +685,7 @@ class _HomePageState extends State<HomePage> {
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
             const Text(
-              'HISTORIAL DE DESCARGAS',
+              'HISTORIAL DE ENLACES',
               style: TextStyle(color: accentYellow, fontWeight: FontWeight.bold),
             ),
             if (_historial.isNotEmpty)
@@ -825,7 +707,7 @@ class _HomePageState extends State<HomePage> {
           const Padding(
             padding: EdgeInsets.all(24),
             child: Text(
-              'Aún no has descargado ningún archivo.',
+              'Aún no has abierto ningún enlace.',
               textAlign: TextAlign.center,
               style: TextStyle(color: Colors.white54),
             ),
@@ -838,7 +720,7 @@ class _HomePageState extends State<HomePage> {
               child: ListTile(
                 leading: const Icon(Icons.link, color: accentYellow),
                 title: Text(
-                  item['name'] ?? item['url'] ?? '',
+                  item['url'] ?? '',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: const TextStyle(color: Colors.white, fontSize: 13),

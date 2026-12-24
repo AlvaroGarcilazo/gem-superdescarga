@@ -1,7 +1,7 @@
 name: Compilar Superdescarga APK
 
 on:
-  workflow_dispatch:
+  workflow_dispatch: # Permite ejecutarlo con un clic manual
   push:
     branches: [ main ]
 
@@ -23,14 +23,13 @@ jobs:
         uses: subosito/flutter-action@v2
         with:
           channel: 'stable'
-          cache: true
 
       - name: Preparar estructura Android y dependencias
         run: |
           flutter create . --project-name superdescarga_android --org com.garcilazo
           flutter pub get
 
-      - name: Compilar APK Release
+      - name: Compilar APK Release (con tolerancia de Gradle)
         run: flutter build apk --release --no-tree-shake-icons
 
       - name: Subir APK listo para descargar

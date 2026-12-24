@@ -86,8 +86,8 @@ class _HomePageState extends State<HomePage> {
       'Escribe un código de hasta 12 caracteres de AFTVnews y pulsa "Ir / Buscar" o "Usar Navegador".';
   List<String> _dlEnlacesDetectados = [];
 
-  List> _dlLista10 = [];
-  List> _historial = [];
+  List<String> _dlLista10 = [];
+  List<String> _dlLista10 = [];
 
   int _tabIndex = 0;
   final Dio _dio = Dio();

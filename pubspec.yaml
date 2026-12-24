@@ -15,7 +15,7 @@ dependencies:
   path_provider: ^2.1.4
   dio: ^5.4.0
   permission_handler: ^11.2.0
-  device_info_plus: ^9.1.2
+  device_info_plus: ^11.1.0
 
 flutter:
   uses-material-design: true
